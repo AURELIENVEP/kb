@@ -312,20 +312,31 @@
 
   function viewExercises() {
     var h = '<h1>Les exercices</h1><p class="lead">' + txt(D.exercisesLead) + '</p><div class="ex-grid">';
-    D.exercises.forEach(function (e) {
-      h += '<a class="ex-card" href="#/exercice/' + e.id + '">' + thumb(e) +
-        '<div class="name">' + esc(e.name) + '</div><div class="small muted">' + esc(e.tag) + '</div></a>';
-    });
-    app.innerHTML = h + '</div>';
+    function card(e) {
+      return '<a class="ex-card" href="#/exercice/' + e.id + '">' + thumb(e) +
+        '<div class="name">' + esc(e.name) + '</div><div class="small muted">' + esc(e.lib ? clip(e).by + (clip(e).note ? ' · vidéo à adapter' : '') : e.tag) + '</div></a>';
+    }
+    D.exercises.forEach(function (e) { if (!e.lib) h += card(e); });
+    h += '</div>';
+    if (D.libraryGroups) {
+      h += '<h2 style="margin-top:44px">À découvrir</h2><p class="lead">' + esc(D.libraryLead) + '</p>';
+      D.libraryGroups.forEach(function (g) {
+        var list = D.exercises.filter(function (e) { return e.lib === g.id; });
+        if (!list.length) return;
+        h += '<h3 style="margin-top:28px">' + esc(g.name) + '</h3><div class="ex-grid" style="margin-top:12px">' + list.map(card).join('') + '</div>';
+      });
+    }
+    app.innerHTML = h;
   }
 
   function exerciseHtml(e) {
     var h = '<h1>' + esc(e.name) + '</h1><p class="lead">' + txt(e.why) + '</p>';
     h += '<div class="row" style="margin-top:20px"><div class="grow"><div class="vid" data-clip="' + e.id + '"></div>' +
       '<p class="small muted" style="margin-top:10px">' + credit(e) + '. La vidéo tourne en boucle, sans son.</p></div>';
-    h += '<div class="grow"><h3 style="margin-top:0">Mise en place</h3>' + ul(e.setup) + '<h3>Mouvement</h3><ol>' +
+    h += '<div class="grow">' + (e.setup ? '<h3 style="margin-top:0">Mise en place</h3>' + ul(e.setup) + '<h3>Mouvement</h3>' : '<h3 style="margin-top:0">Comment faire</h3>') + '<ol>' +
       e.steps.map(function (s) { return '<li>' + txt(s) + '</li>'; }).join('') + '</ol>' +
-      '<h3>Respiration</h3><p>' + txt(e.breath) + '</p></div></div>';
+      (e.breath ? '<h3>Respiration</h3><p>' + txt(e.breath) + '</p>' : '') +
+      (e.lib ? '<p class="small muted">Exercice hors programme. Consignes résumées par ce site, sans source numérotée.</p>' : '') + '</div></div>';
     h += '<h2>Les repères de posture</h2><ul class="legend">' + e.marks.map(function (m, i) { return '<li><span class="n">' + (i + 1) + '</span><span>' + txt(m) + '</span></li>'; }).join('') + '</ul>';
     h += '<h2>Erreurs fréquentes</h2><table><tr><th>Erreur</th><th>Correction</th></tr>' +
       e.mistakes.map(function (m) { return '<tr><td>' + esc(m.bad) + '</td><td>' + esc(m.fix) + refs(m.s) + '</td></tr>'; }).join('') + '</table>';
