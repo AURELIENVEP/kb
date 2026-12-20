@@ -1,6 +1,6 @@
 /* Garde une copie du site pour l'ouvrir sans réseau. Ne contient que du code public et le contenu chiffré. */
-const CACHE = 'kb-9445174e9b47';
-const ASSETS = ["./","app.css?v=9445174e9b47","qr.js?v=9445174e9b47","vault.js?v=9445174e9b47","app.js?v=9445174e9b47","content.enc","manifest.webmanifest","icon-192.png"];
+const CACHE = 'kb-d91dd76a5c60';
+const ASSETS = ["./","app.css?v=d91dd76a5c60","qr.js?v=d91dd76a5c60","vault.js?v=d91dd76a5c60","app.js?v=d91dd76a5c60","content.enc","manifest.webmanifest","icon-192.png"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
