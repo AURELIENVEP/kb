@@ -120,7 +120,8 @@ details.card summary { cursor: pointer; }
 .ex-card .name { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; margin-top: 12px; padding: 0 8px; }
 .ex-card .small { padding: 0 8px; }
 /* vidéos de démonstration */
-.vid { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; overflow: hidden; }
+.vid { position: relative; width: 100%; background: #000; border-radius: 14px; overflow: hidden; }
+.vid::before, .flip::before { content: ""; display: block; padding-top: 56.25%; }
 .vid iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .25s; }
 .vid iframe.on { opacity: 1; }
 .vid-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .35s; }
@@ -129,7 +130,7 @@ details.card summary { cursor: pointer; }
 .vid-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .vid-credit { font-size: 13px; color: var(--muted); padding: 0 4px; line-height: 1.4; }
 .vid-credit a { color: inherit; }
-.flip { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #000; }
+.flip { position: relative; overflow: hidden; border-radius: 12px; background: #000; }
 .flip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 .flip img.on { opacity: 1; }
 .legend { list-style: none; padding: 0; }
@@ -149,7 +150,7 @@ body.in-session main > * { animation: none; }
 .p-clock { color: var(--muted); font-size: 15px; min-width: 44px; text-align: right; }
 .p-stage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 20px; padding: 0 20px; min-height: 0; }
 .p-figwrap { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 0; padding: 12px; transition: opacity .3s; }
-.p-figwrap .vid { flex: 0 1 auto; min-height: 0; max-height: 100%; }
+.p-figwrap .vid { flex: 0 1 auto; min-height: 0; }
 .p-info { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 8px 8px 8px 12px; }
 .p-info.in { animation: rise .4s cubic-bezier(.2, .7, .2, 1) both; }
 .p-phase { align-self: flex-start; font-weight: 700; font-size: 15px; padding: 6px 14px; border-radius: 999px; background: var(--raise); color: var(--text); }
@@ -168,7 +169,7 @@ body.in-session main > * { animation: none; }
 .p-big { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
 .p-count { font-weight: 700; font-size: clamp(54px, 7.6vw, 96px); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .p-count.pop { animation: pop .28s; }
-.p-of { color: var(--muted); font-size: clamp(14px, 1.5vw, 17px); margin-top: 6px; font-weight: 500; max-width: 68%; text-align: center; line-height: 1.15; }
+.p-of { color: var(--muted); font-size: clamp(14px, 1.5vw, 17px); margin-top: 6px; font-weight: 500; max-width: 62%; text-align: center; line-height: 1.15; }
 .p-cue { font-size: clamp(18px, 2vw, 24px); font-weight: 600; line-height: 1.3; min-height: 2.6em; display: flex; align-items: center; }
 .p-cue span { animation: fade .5s both; }
 .p-note { margin-top: 10px; font-size: 16px; color: var(--muted); }
@@ -271,10 +272,11 @@ body.in-session main { padding-left: 0; padding-right: 0; }
   .btn.big { width: 100%; }
   .grid2 { grid-template-columns: 1fr; }
   .week { grid-template-columns: 1fr; gap: 4px; }
-  .p-stage { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 0 14px; }
-  .p-figwrap { padding: 8px; }
+  .p-stage { display: flex; flex-direction: column; gap: 10px; padding: 0 14px; overflow: hidden; }
+  .p-figwrap { display: block; flex: none; padding: 8px; }
+  .p-figwrap .vid { flex: none; margin: 0 auto; max-width: max(220px, calc((100vh - 350px) * 1.7778)); max-width: max(220px, calc((100dvh - 350px) * 1.7778)); }
   .p-figwrap .vid-credit { display: none; }
-  .p-info { justify-content: flex-start; padding: 4px; }
+  .p-info { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; justify-content: flex-start; padding: 4px; }
   .p-name { margin-top: 8px; }
   .p-dialrow { margin-top: 12px; gap: 16px; }
   .p-dial { width: clamp(132px, 24vw, 190px); }
