@@ -154,7 +154,7 @@
     });
   }
   /* Durée d'une répétition, en millisecondes : le compteur avance à ce rythme. */
-  var PACE = { pont: 3.8, charniere: 3.7, halo: 4.3, souleve: 4.1, goblet: 4, rowing: 3.5, presse: 5, releve: 9, swing: 1.6 };
+  var PACE = { pont: 3.8, halo: 4.3, souleve: 4.1, goblet: 4, rowing: 3.5, presse: 5, releve: 9, swing: 1.6 };
   function pace(b) { return (b.pace || PACE[b.ex] || 4) * 1000; }
 
   /* ---------- dates ---------- */
