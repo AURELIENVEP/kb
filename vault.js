@@ -2,10 +2,10 @@
    Rien de personnel ne quitte l'appareil en clair. La clé vient du lien personnel (partie après #, jamais envoyée au serveur). */
 (function () {
   'use strict';
-  var API = 'https://api.github.com', PUBLIC = 'https://aurelienvep.github.io/kb/';
-  var SALT = 'kettlebell-v1', VAULT = 'kb.vault', SYNC = 'kb.sync', LEGACY = 'kettlebell.suivi.v1', FILE = 'journal.enc', MAGIC = 'KBS1';
+  var API = 'https://api.github.com', PUBLIC = 'https://aurelienvep.github.io/kb/', AI = 'https://api.anthropic.com';
+  var SALT = 'kettlebell-v1', VAULT = 'kb.vault', SYNC = 'kb.sync', LEGACY = 'kettlebell.suivi.v1', AIKEY = 'kb.ai', FILE = 'journal.enc', MAGIC = 'KBS1';
   var te = new TextEncoder(), td = new TextDecoder();
-  var keys = null, volatile = false, state = null, cfg = null, cipher = null;
+  var keys = null, volatile = false, state = null, cfg = null, cipher = null, aiKey = '';
   var memKey = '';   // clé du lien, gardée en mémoire jusqu'à la fermeture de l'onglet, seulement quand le site a été ouvert par le lien
   var handlers = { remote: null, status: null };
   var status = { on: false, busy: false, at: 0, error: '' };
@@ -26,9 +26,9 @@
   }
 
   /* ---------- lien personnel ---------- */
-  var RE_KEY = /^[A-Za-z0-9_-]{43}$/, RE_REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, RE_TOKEN = /^github_pat_[A-Za-z0-9_]{20,255}$/;
+  var RE_KEY = /^[A-Za-z0-9_-]{43}$/, RE_REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, RE_TOKEN = /^github_pat_[A-Za-z0-9_]{20,255}$/, RE_AI = /^sk-ant-(?!admin)[A-Za-z0-9_-]{20,300}$/;
   function parseLink(text) {
-    var t = String(text || '').trim(), out = { k: '', g: '', t: '' };
+    var t = String(text || '').trim(), out = { k: '', g: '', t: '', a: '' };
     if (RE_KEY.test(t)) { out.k = t; return out; }
     var i = t.indexOf('#'); if (i >= 0) t = t.slice(i + 1);
     t.split('&').forEach(function (part) {
@@ -38,6 +38,7 @@
       if (name === 'k' && RE_KEY.test(val)) out.k = val;
       else if (name === 'g' && RE_REPO.test(val)) out.g = val;
       else if (name === 't' && RE_TOKEN.test(val)) out.t = val;
+      else if (name === 'a' && RE_AI.test(val)) out.a = val;
     });
     return out;
   }
@@ -88,10 +89,12 @@
   function usable(k) { return !!(k && k.content && k.data && k.content.type === 'secret' && k.content.extractable === false && k.data.extractable === false); }
 
   /* ---------- état ---------- */
-  function fresh() { return { v: 2, done: {}, days: {}, weight: '', sound: true, voice: true, prefsAt: 0, resetAt: 0 }; }
+  function fresh() { return { v: 2, done: {}, days: {}, meals: {}, coach: {}, favs: {}, extra: {}, weight: '', sound: true, voice: true, prefsAt: 0, resetAt: 0 }; }
   function int(v, lo, hi) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= lo && v <= hi ? v : undefined; }
   function txt(v, max) { return typeof v === 'string' ? v.slice(0, max) : undefined; }
-  function stamp(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : 0; }
+  /* Une date d'enregistrement : un entier de millisecondes, au plus un jour dans le futur. Au-delà, elle est ignorée, sinon elle gagnerait toutes les fusions à venir. */
+  function stamp(v) { return typeof v === 'number' && isFinite(v) && v > 0 && v <= Date.now() + 86400000 ? Math.floor(v) : 0; }
+  var RE_EX = /^[a-z0-9]{2,20}$/;
   function cleanDay(v) {
     var o = { at: stamp(v.at) }, x;
     if ((x = int(v.sleep, 4, 9)) !== undefined) o.sleep = x;
@@ -110,15 +113,53 @@
     if (typeof x === 'string' && /^\d{1,3}([.,]\d)?$/.test(x)) o.weight = x;
     if ((x = txt(v.feel, 30))) o.feel = x;
     if ((x = int(v.min, 0, 600)) !== undefined) o.min = x;
+    if (Array.isArray(v.plus)) { x = v.plus.filter(function (id) { return typeof id === 'string' && RE_EX.test(id); }).slice(0, 6); if (x.length) o.plus = x; }
     return o;
   }
+  function whole(v, lo, hi) { return typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : 0; }
+  /* Un repas : rien n'est gardé de la photo, seulement l'estimation. Un repas supprimé laisse une marque, pour que les autres appareils le retirent aussi. */
+  function cleanMeal(v) {
+    var o = { at: stamp(v.at) }, x;
+    if (v.del === true) { o.del = true; return o; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+    o.day = v.day;
+    if (/^\d{2}:\d{2}$/.test(v.time)) o.time = v.time;
+    o.name = txt(v.name, 80) || 'Repas';
+    o.kcal = whole(v.kcal, 0, 6000);
+    ['p', 'c', 'f', 'fib'].forEach(function (k) { o[k] = whole(v[k], 0, 900); });
+    if ((x = int(v.sure, 1, 3)) !== undefined) o.sure = x;
+    if ((x = txt(v.tip, 400))) o.tip = x;
+    if ((x = txt(v.note, 300))) o.note = x;
+    o.items = (Array.isArray(v.items) ? v.items : []).slice(0, 15).map(function (it) {
+      if (!it || typeof it !== 'object') return null;
+      var n = txt(it.n, 60); return n ? { n: n, g: whole(it.g, 0, 5000), kcal: whole(it.kcal, 0, 6000) } : null;
+    }).filter(Boolean);
+    return o;
+  }
+  function cleanCoach(v) { var t = txt(v.text, 1500); return t ? { at: stamp(v.at), text: t } : null; }
   function clean(s) {
     var o = fresh(); if (!s || typeof s !== 'object') return o;
-    if (s.done && typeof s.done === 'object') Object.keys(s.done).forEach(function (id) {
+    if (s.done && typeof s.done === 'object') Object.keys(s.done).sort().slice(0, 200).forEach(function (id) {
       var v = s.done[id]; if (v && typeof v === 'object' && /^s\d{1,2}-\d$/.test(id)) o.done[id] = cleanDone(v);
     });
-    if (s.days && typeof s.days === 'object') Object.keys(s.days).forEach(function (id) {
+    if (s.days && typeof s.days === 'object') Object.keys(s.days).sort().slice(-1500).forEach(function (id) {
       var v = s.days[id]; if (v && typeof v === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(id)) o.days[id] = cleanDay(v);
+    });
+    /* Les repas et les bilans de plus de 400 jours sont retirés, pour que le fichier ne grossisse pas sans fin. */
+    var oldMs = Date.now() - 400 * 86400000, oldDay = new Date(oldMs).toISOString().slice(0, 10);
+    if (s.meals && typeof s.meals === 'object') Object.keys(s.meals).sort().slice(-5000).forEach(function (id) {
+      var v = s.meals[id]; if (!v || typeof v !== 'object' || !/^m[a-z0-9]{6,20}$/.test(id)) return;
+      v = cleanMeal(v);
+      if (v && (v.del ? v.at >= oldMs : v.day >= oldDay)) o.meals[id] = v;
+    });
+    if (s.coach && typeof s.coach === 'object') Object.keys(s.coach).sort().slice(-450).forEach(function (id) {
+      var v = s.coach[id]; if (v && typeof v === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(id) && id >= oldDay) { v = cleanCoach(v); if (v) o.coach[id] = v; }
+    });
+    /* Favoris et exercices ajoutés à la prochaine séance : un oui ou un non daté par exercice. */
+    ['favs', 'extra'].forEach(function (m) {
+      if (s[m] && typeof s[m] === 'object') Object.keys(s[m]).sort().slice(0, 200).forEach(function (id) {
+        var v = s[m][id]; if (v && typeof v === 'object' && RE_EX.test(id)) o[m][id] = { at: stamp(v.at), on: v.on === true };
+      });
     });
     o.weight = /^\d{1,3}([.,]\d)?$/.test(String(s.weight)) ? String(s.weight) : '';
     o.sound = s.sound !== false; o.voice = s.voice !== false;
@@ -130,7 +171,7 @@
     a = clean(a); if (!b) return a; b = clean(b);
     var o = fresh();
     o.resetAt = Math.max(a.resetAt, b.resetAt);
-    ['done', 'days'].forEach(function (m) {
+    ['done', 'days', 'meals', 'coach', 'favs', 'extra'].forEach(function (m) {
       [a, b].forEach(function (src) {
         Object.keys(src[m]).forEach(function (id) {
           var v = src[m][id], at = +v.at || 0;
@@ -143,7 +184,8 @@
     var pa = canon([a.weight, a.sound, a.voice]), pb = canon([b.weight, b.sound, b.voice]);
     var p = b.prefsAt > a.prefsAt || (b.prefsAt === a.prefsAt && pb > pa) ? b : a;
     o.weight = p.weight; o.sound = p.sound; o.voice = p.voice; o.prefsAt = p.prefsAt;
-    return o;
+    /* Les plafonds s'appliquent aussi au résultat : deux appareils pleins ne font pas un fichier double. */
+    return clean(o);
   }
   function canon(v) {
     if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
@@ -202,7 +244,7 @@
     if (e.key === VAULT && e.newValue && keys && !dead) persist();
   });
   var chan = null; try { chan = new BroadcastChannel('kb'); chan.onmessage = function (e) { if (e.data === 'lock') { shut(); location.reload(); } }; } catch (e) {}
-  function shut() { dead = true; keys = null; cfg = null; state = null; memKey = ''; clearTimeout(syncTimer); }
+  function shut() { dead = true; keys = null; cfg = null; state = null; memKey = ''; aiKey = ''; clearTimeout(syncTimer); }
 
   /* ---------- démarrage ---------- */
   async function tryKey(k) {
@@ -218,6 +260,8 @@
     catch (e) { keys = null; return { status: 'locked', error: 'cle' }; }
     state = await loadState();
     cfg = await loadCfg(); status.on = !!cfg; status.at = cfg ? cfg.last || 0 : 0;
+    aiKey = await loadAi();
+    if (link && link.a) { aiKey = link.a; await storeAi(); }
     var out = { status: 'ok', content: content, state: state, volatile: volatile, syncError: '', viaLink: !!(link && link.k) };
     if (link && link.g && link.t) { try { await setSync(link.g, link.t); } catch (e) { out.syncError = e.message; } out.state = state; }
     else if (cfg) setTimeout(syncNow, 800);
@@ -226,7 +270,7 @@
   async function boot() {
     if (!window.isSecureContext || !window.crypto || !crypto.subtle) return { status: 'insecure' };
     var link = parseLink(location.hash);
-    if (/^#(k|g|t)=/.test(location.hash) || link.k) { try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (e) {} }
+    if (/^#(k|g|t|a)=/.test(location.hash) || link.k) { try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (e) {} }
     try {
       var r = await fetch('content.enc', { cache: 'no-cache' });
       if (!r.ok) throw new Error('http');
@@ -237,6 +281,8 @@
       var k = null; try { k = await idb('readonly', function (st) { return st.get('keys'); }); } catch (e) {}
       if (!usable(k)) return { status: 'locked' };
       keys = k;
+      /* Sans la clé du site dans le lien, rien d'autre n'en est repris : un lien fabriqué ne peut changer ni la synchronisation ni la clé Claude. */
+      link = null;
     }
     return finish(link);
   }
@@ -347,6 +393,55 @@
     if (cfg) syncNow();
     return state;
   }
+  /* ---------- Claude : analyse des repas. La clé reste dans ce module, chiffrée sur l'appareil, et ne part que chez Anthropic. ---------- */
+  async function loadAi() {
+    try { var raw = localStorage.getItem(AIKEY); if (!raw) return ''; var c = await openJson(fromB64(raw), 'ia'); return RE_AI.test(c.key) ? c.key : ''; } catch (e) { return ''; }
+  }
+  async function storeAi() {
+    try { if (aiKey) localStorage.setItem(AIKEY, toB64(await sealJson({ key: aiKey }, 'ia'))); else localStorage.removeItem(AIKEY); } catch (e) {}
+  }
+  function aiCall(key, path, body) {
+    return fetch(AI + path, {
+      method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+  }
+  async function aiFail(r) {
+    var msg = ''; try { var j = await r.json(); msg = (j && j.error && j.error.message) || ''; } catch (e) {}
+    if (r.status === 401) return new Error('La clé Claude est refusée : elle est fausse ou a été supprimée.');
+    if (/credit balance/i.test(msg)) return new Error('Le compte Claude n’a plus de crédit. Ajoutez-en dans la Console Claude.');
+    if (r.status === 403) return new Error('Cette clé Claude n’a pas le droit de faire cette demande.');
+    if (r.status === 413) return new Error('La photo est trop lourde pour être envoyée.');
+    if (r.status === 429) return new Error('Trop de demandes d’un coup. Réessayez dans une minute.');
+    if (r.status >= 500) return new Error('Claude est momentanément indisponible. Réessayez.');
+    return new Error('Claude a répondu une erreur ' + r.status + '.');
+  }
+  async function setAi(key) {
+    key = String(key || '').trim();
+    if (/^sk-ant-admin/.test(key)) throw new Error('C’est une clé d’administration. Créez une clé API ordinaire.');
+    if (!RE_AI.test(key)) throw new Error('Ce texte ne ressemble pas à une clé API Claude (elle commence par sk-ant-).');
+    var r;
+    try { r = await aiCall(key, '/v1/models?limit=1'); } catch (e) { throw new Error('Claude est injoignable. Vérifiez la connexion.'); }
+    if (!r.ok) throw await aiFail(r);
+    aiKey = key; await storeAi();
+    return true;
+  }
+  async function clearAi() { aiKey = ''; await storeAi(); }
+  /* Envoie une demande à Claude et rend le texte de sa réponse. */
+  async function ask(body) {
+    if (!aiKey || !keys) throw new Error('Aucune clé Claude sur cet appareil.');
+    var r;
+    try { r = await aiCall(aiKey, '/v1/messages', body); } catch (e) { throw new Error('Pas de connexion : la demande n’est pas partie.'); }
+    if (!r.ok) throw await aiFail(r);
+    var j = await r.json();
+    if (j.stop_reason === 'refusal') throw new Error('Claude a refusé cette demande.');
+    if (j.stop_reason === 'max_tokens') throw new Error('La réponse de Claude a été coupée. Réessayez.');
+    var t = (Array.isArray(j.content) ? j.content : []).filter(function (b) { return b && b.type === 'text' && typeof b.text === 'string'; }).map(function (b) { return b.text; }).join('');
+    if (!t) throw new Error('Claude n’a rien répondu.');
+    return t;
+  }
+
   async function lock() {
     shut();
     try { await writing; } catch (e) {}
@@ -357,7 +452,7 @@
     shut();
     try { await writing; } catch (e) {}
     try { await idb('readwrite', function (st) { return st.delete('keys'); }); } catch (e) {}
-    try { [VAULT, SYNC, LEGACY, VAULT + '.illisible'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+    try { [VAULT, SYNC, AIKEY, LEGACY, VAULT + '.illisible'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
     try { if (chan) chan.postMessage('lock'); } catch (e) {}
     try { indexedDB.deleteDatabase('kb'); } catch (e) {}
     try { if (window.caches) { var names = await caches.keys(); await Promise.all(names.map(function (n) { return caches.delete(n); })); } } catch (e) {}
@@ -369,12 +464,14 @@
     var d; try { d = await derive(k); await open(d.content, cipher, 'contenu'); } catch (e) { throw new Error('Ce lien n’est pas le bon.'); }
     var url = (PUBLIC || location.origin + location.pathname) + '#k=' + k;
     if (cfg) url += '&g=' + cfg.repo + '&t=' + cfg.token;
+    if (aiKey) url += '&a=' + aiKey;
     return url;
   }
 
   window.KBVault = {
     boot: boot, unlock: unlock, save: save,
     sync: { set: setSync, stop: stopSync, now: syncNow, status: getStatus },
+    ai: { set: setAi, clear: clearAi, has: function () { return !!aiKey; }, ask: ask },
     exportBlob: exportBlob, importFile: importFile, lock: lock, wipe: wipe, deviceLink: deviceLink,
     hasLink: function () { return !!memKey; },
     personalLink: function () { return memKey ? (PUBLIC || location.origin + location.pathname) + '#k=' + memKey : ''; },
